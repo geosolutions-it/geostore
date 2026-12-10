@@ -1415,6 +1415,14 @@ public abstract class OAuth2GeoStoreAuthenticationFilter
      * same bearer token) can insert the user between this request's lookup and its own insert,
      * which then fails on the unique user name. In that case the user is read again and used. If it
      * is still not there the insert failed for another reason, and that exception is rethrown.
+     *
+     * <p>This, like the same handling of groups in {@code createUserGroup} and of memberships in
+     * {@code reconcileRemoteGroups}, relies on this filter running outside any transaction: each
+     * database call made through the user and group services commits or rolls back on its own, so
+     * the re-read runs in a new transaction. On PostgreSQL a failed insert aborts the transaction
+     * it ran in, and a re-read in that same transaction would fail as well. Making this filter, or
+     * a caller of it, {@code @Transactional} would break this recovery, and the unit tests, which
+     * mock the services, would not notice.
      */
     private User userCreatedConcurrently(String username, DataIntegrityViolationException e) {
         try {
