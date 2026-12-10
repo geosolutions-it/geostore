@@ -1,44 +1,46 @@
 package it.geosolutions.geostore.services.rest.security.oauth2;
 
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
+import com.github.benmanes.caffeine.cache.Ticker;
+
 import it.geosolutions.geostore.services.rest.model.SessionToken;
 
-import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
+/**
+ * Keeps the session token of a completed IdP login until the client exchanges the {@code
+ * tokens_key} cookie for it. Each token is kept for {@link #TOKEN_LIFETIME_SECONDS} seconds from
+ * the moment it was saved, so a token saved just before older ones expire is still there when the
+ * client asks for it.
+ */
 public class InMemoryTokenStorage implements TokenStorage<String> {
 
-    private final ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(1);
-    private final Map<String, SessionToken> sessions = new ConcurrentHashMap<>();
-    private final int cleanUpSeconds = 120;
-    private final Runnable evictionTask =
-            new Runnable() {
-                @Override
-                public void run() {
-                    for (String sessionId : sessions.keySet()) {
-                        removeTokenByIdentifier(sessionId);
-                    }
-                }
-            };
+    static final long TOKEN_LIFETIME_SECONDS = 120;
+
+    private final Cache<String, SessionToken> sessions;
 
     public InMemoryTokenStorage() {
-        super();
-        // schedule eviction thread
-        scheduler.scheduleAtFixedRate(
-                evictionTask, cleanUpSeconds, cleanUpSeconds, TimeUnit.SECONDS);
+        this(Ticker.systemTicker());
+    }
+
+    InMemoryTokenStorage(Ticker ticker) {
+        this.sessions =
+                Caffeine.newBuilder()
+                        .expireAfterWrite(TOKEN_LIFETIME_SECONDS, TimeUnit.SECONDS)
+                        .ticker(ticker)
+                        .build();
     }
 
     @Override
     public SessionToken getTokenByIdentifier(String identifier) {
-        return sessions.get(identifier);
+        return sessions.getIfPresent(identifier);
     }
 
     @Override
     public void removeTokenByIdentifier(String identifier) {
-        sessions.remove(identifier);
+        sessions.invalidate(identifier);
     }
 
     @Override
