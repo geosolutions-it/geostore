@@ -1292,6 +1292,15 @@ public abstract class OAuth2GeoStoreAuthenticationFilter
                                 user.getId(),
                                 groupName,
                                 e.getMessage());
+                    } catch (DataIntegrityViolationException e) {
+                        // A concurrent request for the same new user assigned the group first.
+                        if (!isStoredMemberOf(user.getId(), group.getId())) {
+                            throw e;
+                        }
+                        LOGGER.info(
+                                "User {} was assigned to group '{}' by a concurrent request",
+                                user.getId(),
+                                groupName);
                     }
                 }
                 user.getGroups().add(group);
@@ -1303,6 +1312,15 @@ public abstract class OAuth2GeoStoreAuthenticationFilter
             byName.put(normalizeGroupName(g.getGroupName()), g);
         }
         user.setGroups(new LinkedHashSet<>(byName.values()));
+    }
+
+    private boolean isStoredMemberOf(Long userId, Long groupId) {
+        if (userService == null) return false;
+        User stored = userService.get(userId);
+        return stored != null
+                && stored.getGroups() != null
+                && stored.getGroups().stream()
+                        .anyMatch(g -> g != null && groupId.equals(g.getId()));
     }
 
     private UserGroup searchGroup(String groupName) {
@@ -1342,6 +1360,17 @@ public abstract class OAuth2GeoStoreAuthenticationFilter
                 LOGGER.info("inserted group id: {}", group.getGroupName());
             } catch (BadRequestServiceEx e) {
                 LOGGER.error("Saving new group found in claims failed");
+            } catch (DataIntegrityViolationException e) {
+                // Another login that brings the same new group inserted it first: use that one.
+                UserGroup existing = searchGroup(groupName);
+                if (existing == null) {
+                    throw e;
+                }
+                LOGGER.info(
+                        "Group '{}' was created by a concurrent request; using id={}",
+                        existing.getGroupName(),
+                        existing.getId());
+                group = existing;
             }
         }
         return group;
@@ -1372,11 +1401,32 @@ public abstract class OAuth2GeoStoreAuthenticationFilter
         if (user == null) {
             try {
                 user = createUser(username, "", "");
+            } catch (DataIntegrityViolationException e) {
+                user = userCreatedConcurrently(username, e);
             } catch (BadRequestServiceEx | NotFoundServiceEx e) {
                 LOGGER.error("Error while auto-creating the user: {}", username, e);
             }
         }
         return user;
+    }
+
+    /**
+     * Another request for the same new user (a second login callback, or parallel calls with the
+     * same bearer token) can insert the user between this request's lookup and its own insert,
+     * which then fails on the unique user name. In that case the user is read again and used. If it
+     * is still not there the insert failed for another reason, and that exception is rethrown.
+     */
+    private User userCreatedConcurrently(String username, DataIntegrityViolationException e) {
+        try {
+            User user = userService.get(username);
+            LOGGER.info(
+                    "User '{}' was created by a concurrent request; using id={}",
+                    username,
+                    user.getId());
+            return user;
+        } catch (NotFoundServiceEx notFound) {
+            throw e;
+        }
     }
 
     protected User createUser(String userName, String credentials, Object rawUser)
