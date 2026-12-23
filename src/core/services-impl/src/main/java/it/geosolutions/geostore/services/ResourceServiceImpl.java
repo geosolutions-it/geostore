@@ -51,6 +51,7 @@ import it.geosolutions.geostore.core.model.enums.DataType;
 import it.geosolutions.geostore.services.dto.ResourceSearchParameters;
 import it.geosolutions.geostore.services.dto.ShortAttribute;
 import it.geosolutions.geostore.services.dto.ShortResource;
+import it.geosolutions.geostore.services.dto.search.BaseField;
 import it.geosolutions.geostore.services.dto.search.SearchFilter;
 import it.geosolutions.geostore.services.exception.BadRequestServiceEx;
 import it.geosolutions.geostore.services.exception.DuplicatedResourceNameServiceEx;
@@ -64,6 +65,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 
 import java.text.ParseException;
 import java.text.SimpleDateFormat;
+import java.util.Arrays;
 import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
@@ -696,9 +698,13 @@ public class ResourceServiceImpl implements ResourceService {
             searchCriteria.setPage(parameters.getPage());
         }
 
-        if (parameters.getSortBy() != null && !parameters.getSortBy().isBlank()) {
-            searchCriteria.addSort(
-                    parameters.getSortBy(), "DESC".equalsIgnoreCase(parameters.getSortOrder()));
+        String sortBy = parameters.getSortBy();
+        if (sortBy != null && !sortBy.isBlank()) {
+            if (Arrays.stream(BaseField.values())
+                    .noneMatch(field -> field.getFieldName().equals(sortBy))) {
+                throw new BadRequestServiceEx("Invalid sort key: " + sortBy);
+            }
+            searchCriteria.addSort(sortBy, "DESC".equalsIgnoreCase(parameters.getSortOrder()));
         }
 
         if (parameters.getNameLike() != null) {
