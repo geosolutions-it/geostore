@@ -56,6 +56,7 @@ import it.geosolutions.geostore.services.model.ExtResource;
 import it.geosolutions.geostore.services.model.ExtResourceList;
 import it.geosolutions.geostore.services.model.ExtShortResource;
 import it.geosolutions.geostore.services.model.ExtUserList;
+import it.geosolutions.geostore.services.rest.exception.BadRequestWebEx;
 import it.geosolutions.geostore.services.rest.exception.ForbiddenErrorWebEx;
 import it.geosolutions.geostore.services.rest.exception.NotFoundWebEx;
 import it.geosolutions.geostore.services.rest.model.RESTCategory;
@@ -541,20 +542,24 @@ public class RESTExtJsServiceImplTest extends ServiceTestBase {
                     List.of(RES_ATTRIBUTE_A, RES_ATTRIBUTE_B, RES_ATTRIBUTE_C), resourcesNames);
         }
 
-        {
-            ExtResourceList response =
-                    restExtJsService.getExtResourcesList(
-                            sc,
-                            0,
-                            1000,
-                            new Sort("unknownfield", "desc"),
-                            false,
-                            false,
-                            false,
-                            false,
-                            new AndFilter());
+        for (String sortBy : List.of("unknownfield", "Name", "category.name")) {
+            BadRequestWebEx ex =
+                    assertThrows(
+                            BadRequestWebEx.class,
+                            () ->
+                                    restExtJsService.getExtResourcesList(
+                                            sc,
+                                            0,
+                                            1000,
+                                            new Sort(sortBy, "desc"),
+                                            false,
+                                            false,
+                                            false,
+                                            false,
+                                            new AndFilter()));
 
-            assertNull(response);
+            assertEquals(400, ex.getResponse().getStatus());
+            assertTrue(ex.getMessage().contains(sortBy));
         }
     }
 
