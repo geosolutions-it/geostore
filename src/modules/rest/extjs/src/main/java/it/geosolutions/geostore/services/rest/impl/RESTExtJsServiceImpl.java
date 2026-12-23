@@ -380,9 +380,11 @@ public class RESTExtJsServiceImpl extends RESTServiceImpl implements RESTExtJsSe
 
             return new ExtResourceList(count, convertToExtResources(resources, authUser));
 
-        } catch (InternalErrorServiceEx | BadRequestServiceEx e) {
+        } catch (BadRequestServiceEx e) {
             LOGGER.warn(e.getMessage(), e);
-
+            throw new BadRequestWebEx(e.getMessage());
+        } catch (InternalErrorServiceEx e) {
+            LOGGER.warn(e.getMessage(), e);
             return null;
         }
     }
